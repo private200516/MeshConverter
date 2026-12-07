@@ -7,6 +7,7 @@ import stat
 import struct
 import sys
 from pathlib import Path
+from publication_guard import open_nif_source
 
 # Conversion limits deliberately match the bounded inventory's metadata policy.
 # They are resource limits, not claims that arbitrary NIF payloads are safe.
@@ -17,17 +18,16 @@ MAX_BLOCK_TYPES = 4096
 MAX_STRING_BYTES = 1024 * 1024
 _NODE_SUFFIX_BYTES = {'NiNode': 0, 'BSFadeNode': 0, 'BSValueNode': 5, 'NiBillboardNode': 2, 'BSBlastNode': 3}
 NODE_TYPES = frozenset(_NODE_SUFFIX_BYTES)
+LIGHT_TYPES = frozenset({'NiPointLight', 'NiSpotLight'})
 
 
 def read_nif_bytes(path):
     """Read at most the file budget from one regular, unchanged open file.
 
-    A path stat followed by read_bytes() allows a growing/replaced file to evade
-    its size check. A bounded read still applies when the open file grows.
-    Ancestor path races require handle-relative filesystem operations; this is
-    not a filesystem sandbox.
+    The size and timestamps come from the same open stream as the payload.
+    Windows pins its path against renames and locks out writes for this read.
     """
-    with Path(path).open('rb') as stream:
+    with open_nif_source(path) as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode):
             raise ValueError('NIF input must be a regular file')
@@ -49,14 +49,17 @@ class Reader:
         self.b = b
         self.p = 0
         self.limit = limit
-    def read(self, n):
+    def skip(self, n):
         if n < 0 or n > len(self.b) - self.p:
             raise ValueError(f'Truncated data at {self.p}: requested {n} bytes')
         if self.limit is not None and self.p + n > self.limit:
             raise ValueError('NIF header exceeds the 64 MiB safety limit')
-        value = self.b[self.p:self.p+n]
+        start = self.p
         self.p += n
-        return value
+        return start
+    def read(self, n):
+        start = self.skip(n)
+        return self.b[start:self.p]
     def get(self, fmt):
         return struct.unpack('<'+fmt, self.read(struct.calcsize('<'+fmt)))
     def u(self): return self.get('I')[0]
@@ -168,6 +171,14 @@ class Nif:
             fields['blast_range'] = r.get('3B')
         return fields
 
+    def light_fields(self, r, typ):
+        # BS130 and BS155 omit the legacy NiDynamicEffect affected-node list.
+        shared = r.get('13f')  # dimmer, three RGB colors, three attenuation terms
+        cone = r.get('3f') if typ == 'NiSpotLight' else ()
+        if r.p != len(r.b) or not all(map(math.isfinite, shared + cone)):
+            raise ValueError(f'Invalid {typ} light parameters')
+        return dict(light_parameters=shared + cone)
+
     def inspect(self):
         out=[]
         for i,(t,b) in enumerate(zip(self.indices,self.blocks)):
@@ -189,13 +200,16 @@ class Nif:
                     d['triangles'],d['vertices'],d['datasize']=r.get('IHI');d['dataoffset']=r.p
                     expected=(d['desc']&15)*4*d['vertices']+6*d['triangles']
                     if d['datasize']!=expected: raise ValueError(f'Inconsistent vertex data length in block {i}')
-                    r.read(d['datasize']);d['tailoffset']=r.p
+                    r.skip(d['datasize']);d['tailoffset']=r.p
                     if typ=='BSMeshLODTriShape':
                         d['lod_sizes']=r.get('3I')
                         if sum(d['lod_sizes'])!=d['triangles']:
                             raise ValueError(f'LOD triangle counts do not match geometry in block {i}')
                         if r.p!=len(b): raise ValueError(f'Unexpected BSMeshLODTriShape suffix in block {i}')
                     if typ=='BSTriShape' and r.p!=len(b): raise ValueError(f'Unexpected BSTriShape suffix in block {i}')
+            elif typ in LIGHT_TYPES and self.bs in (130,155):
+                d.update(self.av(r))
+                d.update(self.light_fields(r, typ))
             elif typ=='bhkNPCollisionObject':
                 d.update(target=r.i(),flags=r.get('H')[0],data=r.i(),body=r.u())
                 self.ref(d['target'],nullable=False);self.ref(d['data'],nullable=False)

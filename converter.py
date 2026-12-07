@@ -1,11 +1,12 @@
 """One validated, atomic conversion API shared by the CLI and desktop host."""
 import uuid
+from contextlib import nullcontext
 
 from inspect_nif import Nif, Reader
 from publication_guard import OutputBoundary, absolute_path
 
 DIRECTIONS = {'76-to-4': (155,130), '4-to-76': (130,155)}
-BUILD = '1.0'
+BUILD = '1.1'
 
 
 def classify(n):
@@ -73,14 +74,14 @@ def convert_file(src, dest, direction='76-to-4', collision=True, dry_run=False,
     temp = None
     try:
         output = dest
-        if not dry_run:
-            boundary.prepare_parent(dest)
-            if not _staged:
-                temp = dest.with_name('.mesh-converter-'+uuid.uuid4().hex+'.tmp')
-                output = temp
+        if not dry_run and not _staged:
+            temp = dest.with_name('.mesh-converter-'+uuid.uuid4().hex+'.tmp')
+            output = temp
         boundary.validate_source(src)
-        boundary.validate(output, must_be_absent=True)
-        result = convert(src,output,_nif=n,**kwargs)
+        if dry_run:
+            boundary.validate(output, must_be_absent=True)
+        with nullcontext() if dry_run else boundary.writing(output):
+            result = convert(src,output,_nif=n,**kwargs)
         if behavior_graphs:
             result['external_behavior_graphs'] = [
                 dict(path=path, controls_base_skeleton=controls) for path,controls in behavior_graphs]

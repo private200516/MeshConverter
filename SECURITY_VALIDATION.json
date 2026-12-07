@@ -1,51 +1,42 @@
 {
-  "revision": "v1.0",
-  "date": "2026-11-26",
-  "public_version": "1.0",
-  "regression_tests": 473,
-  "passed": true,
-  "tests": {
-    "MeshConverter": {
-      "tests": 143,
-      "failures": 0,
-      "errors": 0,
-      "skipped": 0,
-      "python": "3.12.14 (main, Aug 25 2026, 14:01:42) [MSC v.1944 64 bit (AMD64)]"
+  "revision": "v1.1",
+  "public_version": "1.1",
+  "date": "2026-12-07",
+  "regression_tests": 156,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "native_webview2_smoke_passed": true,
+  "real_nif_corpus": {
+    "kit": "Hightech Lobby",
+    "input_count": 363,
+    "counts": {
+      "passed": 361,
+      "rejected": 2,
+      "skipped": 0
     },
-    "TextureConverter": {
-      "tests": 330,
-      "failures": 0,
-      "errors": 0,
-      "skipped": 0,
-      "python": "3.12.14 (main, Aug 25 2026, 14:01:42) [MSC v.1944 64 bit (AMD64)]"
-    }
-  },
-  "windows": {
-    "mesh_native_launcher": true,
-    "texture_native_ui": true,
-    "texture_installed_materials_cli": true,
-    "nested_preview_worker": true
-  },
-  "shared_export": {
-    "passed": true,
-    "reportless_resource_counts": {
-      "nif": 2,
-      "bgsm": 2,
-      "dds": 6
-    },
-    "triangles": [
-      244,
-      634
-    ],
-    "window_stable": true,
-    "native_fo4_nif": 130,
-    "bgsm_version": 2,
-    "reports_both_apps": true,
-    "preview_uses_export_only": true,
-    "preflight_no_saved_files": true,
-    "source_meshes_materials_unchanged": true,
-    "material_modes_both_orders": true
+    "matches_previous_local_output": true,
+    "source_hashes_unchanged": true
   },
   "in_game_revalidated": false,
-  "external_certification": false
+  "queue_simulation": {
+    "entries": 20000,
+    "refreshes": 400,
+    "serialized_bytes": {
+      "before": 23080986,
+      "after": 369146
+    },
+    "median_seconds": {
+      "before": 0.34162359993206337,
+      "after": 0.02214819984510541
+    }
+  },
+  "writer_benchmark": {
+    "output_bytes": 25166710,
+    "peak_additional_python_bytes": {
+      "before": 50354778,
+      "after": 22302
+    },
+    "identical_output": true
+  }
 }

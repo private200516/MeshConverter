@@ -4,7 +4,7 @@ GPL-3.0. Animation layout reference: niftools/nifxml.
 """
 import struct,hashlib,math
 from pathlib import Path
-from inspect_nif import Nif,Reader,MAX_TABLE_ITEMS,NODE_TYPES as NODES
+from inspect_nif import Nif,Reader,MAX_TABLE_ITEMS,NODE_TYPES as NODES,LIGHT_TYPES
 from convert_models import Writer,P,sized,LIGHT,COMMON_EXTRA_TYPES,validate_extra,material_path
 from convert_preserved import shape,effect,finite,ref
 from havok.bhk_autopack import pack_shapes
@@ -15,8 +15,9 @@ from shader_animation import (SCALAR_CONTROLLERS, INTERPOLATORS, EXTRA_ANIM,
 CONTROLLERS={'NiControllerManager','NiMultiTargetTransformController','NiTransformController'}|SCALAR_CONTROLLERS
 ANIM=CONTROLLERS|EXTRA_ANIM|{'NiControllerSequence','NiTransformInterpolator','NiTransformData','NiTextKeyExtraData','NiDefaultAVObjectPalette'}
 SHAPES={'BSTriShape','BSSubIndexTriShape'}
+SCENE_TYPES=NODES|SHAPES|LIGHT_TYPES
 EXTRAS=COMMON_EXTRA_TYPES
-ALLOWED=ANIM|NODES|SHAPES|EXTRAS|{'BSLightingShaderProperty','BSShaderTextureSet','BSEffectShaderProperty','NiAlphaProperty','bhkNPCollisionObject','bhkPhysicsSystem'}
+ALLOWED=ANIM|SCENE_TYPES|EXTRAS|{'BSLightingShaderProperty','BSShaderTextureSet','BSEffectShaderProperty','NiAlphaProperty','bhkNPCollisionObject','bhkPhysicsSystem'}
 
 def _done(r,label):
  if r.p!=len(r.b):raise ValueError(label+' 含未解析的尾部字段')
@@ -47,7 +48,7 @@ def validate_animation(n):
   typ=n.types[type_id]
   if typ not in ANIM:continue
   if typ in EXTRA_ANIM:
-   report=validate_shared_block(n,i,CONTROLLERS,NODES|SHAPES)
+   report=validate_shared_block(n,i,CONTROLLERS,SCENE_TYPES)
    if typ in SCALAR_CONTROLLERS:
     chains[i]=report['next'];targets.add(report['target'])
    reports.append(report);continue
@@ -55,7 +56,7 @@ def validate_animation(n):
   if typ in CONTROLLERS:
    nxt,flags,frequency,phase,start,stop,target=r.get('iH4fi')
    finite((frequency,phase,start,stop),'控制器时间')
-   ref(n,nxt,CONTROLLERS,'下一个控制器',True);ref(n,target,NODES|SHAPES,'控制器目标')
+   ref(n,nxt,CONTROLLERS,'下一个控制器',True);ref(n,target,SCENE_TYPES,'控制器目标')
    chains[i]=nxt;report.update(target=target,frequency=frequency,start=start,stop=stop)
    if typ=='NiTransformController':
     interp=r.i();ref(n,interp,{'NiTransformInterpolator'},'变换插值器',True)
@@ -63,7 +64,7 @@ def validate_animation(n):
    elif typ=='NiMultiTargetTransformController':
     extra=r.array('i',r.get('H')[0])
     for idx in extra:
-     ref(n,idx,NODES|SHAPES,'附加动画目标',True)
+     ref(n,idx,SCENE_TYPES,'附加动画目标',True)
      if idx!=-1:targets.add(idx)
     report['targets']=list(extra)
    else:
@@ -98,8 +99,8 @@ def validate_animation(n):
    n.name(r.i())
    for _ in range(_count(r,8)):finite(r.get('f'),'文字事件时间');n.name(r.i())
   elif typ=='NiDefaultAVObjectPalette':
-   ref(n,r.i(),NODES|SHAPES,'对象调色板根',True)
-   for _ in range(_count(r,8)):r.s();ref(n,r.i(),NODES|SHAPES,'对象调色板目标')
+   ref(n,r.i(),SCENE_TYPES,'对象调色板根',True)
+   for _ in range(_count(r,8)):r.s();ref(n,r.i(),SCENE_TYPES,'对象调色板目标')
   _done(r,typ);reports.append(report)
  verified=set()
  for first in chains:
@@ -116,13 +117,16 @@ def _scene(n):
  ds={}
  for i,type_id in enumerate(n.indices):
   typ=n.types[type_id];r=Reader(n.blocks[i])
-  if typ in NODES|SHAPES:
+  if typ in SCENE_TYPES:
    d=shape(n,i) if typ in SHAPES else n.av(r);d.update(id=i,type=typ)
    ref(n,d['ctrl'],CONTROLLERS,'节点控制器',True);ref(n,d['collision'],{'bhkNPCollisionObject'},'节点碰撞',True)
    for extra in d['extra']:ref(n,extra,EXTRAS|{'NiTextKeyExtraData'},'扩展数据')
    if typ in NODES:
     d.update(n.node_fields(r,typ))
-    for child in d['children']:ref(n,child,NODES|SHAPES,'子节点',True)
+    for child in d['children']:ref(n,child,SCENE_TYPES,'子节点',True)
+   elif typ in LIGHT_TYPES:
+    if d['collision']!=-1:raise ValueError('不支持将碰撞直接绑定到灯光')
+    d.update(n.light_fields(r,typ))
    else:
     if d['skin']!=-1:raise ValueError('此流程不处理蒙皮与节点动画组合')
     ref(n,d['shader'],{'BSLightingShaderProperty','BSEffectShaderProperty'},'网格着色器');ref(n,d['alpha'],{'NiAlphaProperty'},'透明属性',True)
@@ -147,7 +151,7 @@ def _scene(n):
    if child!=-1:walk(child)
   active.remove(index);visited.add(index)
  walk(0)
- if any(i not in visited for i,d in ds.items() if d['type'] in NODES|SHAPES):raise ValueError('场景包含未连接的网格或节点')
+ if any(i not in visited for i,d in ds.items() if d['type'] in SCENE_TYPES):raise ValueError('场景包含未连接的网格或节点')
  for i,d in ds.items():
   if d['type'] in NODES|SHAPES and d['collision']!=-1:
    if ds[d['collision']]['target']!=i:raise ValueError('碰撞绑定与目标节点不一致')
@@ -254,7 +258,7 @@ def convert(src,dest,collision=True,dry_run=False,_nif=None):
  if dry_run:return info
  w.save(dest,exclusive=True);out=Nif(dest)
  for i,t in enumerate(n.indices):
-  if n.types[t] in ANIM or (collision and n.types[t] in NODES|{'BSXFlags','bhkNPCollisionObject','NiAlphaProperty'}):
+  if n.types[t] in ANIM|LIGHT_TYPES or (collision and n.types[t] in NODES|{'BSXFlags','bhkNPCollisionObject','NiAlphaProperty'}):
    if out.blocks[i]!=(convert_animation_block(n,i,130,w) if n.types[t] in ANIM else n.blocks[i]):raise ValueError('动画或节点引用发生改变')
  out_animation,_=validate_animation(out)
  if animation_semantics(out_animation)!=animation_semantics(animation):raise ValueError('动画语义回读失败')

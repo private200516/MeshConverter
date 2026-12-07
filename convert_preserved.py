@@ -13,7 +13,7 @@ SKIN_SHADER=bytes.fromhex('010000000b00000000000000ffffffff930240801100000000000
 ALLOWED=NODE_TYPES|{'BSTriShape','BSSubIndexTriShape','BSSkin::Instance','BSSkin::BoneData','BSLightingShaderProperty','BSShaderTextureSet','BSEffectShaderProperty','NiAlphaProperty'}|COMMON_EXTRA_TYPES
 
 def finite(values, label):
- if not all(math.isfinite(v) for v in values):raise ValueError(label+' 含非有限数值')
+ if not all(map(math.isfinite, values)):raise ValueError(label+' 含非有限数值')
 
 def ref(n,index,types,label,optional=False):
  if optional and index==-1:return
@@ -60,8 +60,11 @@ def shape(n,i):
  d['skin'],d['shader'],d['alpha']=r.get('iii');d['desc']=r.get('Q')[0];d['triangles'],d['vertices'],d['datasize']=r.get('IHI');d['dataoffset']=r.p
  stride=(d['desc']&15)*4
  if d['datasize']!=stride*d['vertices']+d['triangles']*6:raise ValueError('网格数据长度不一致')
- data=r.read(d['datasize']);tri=data[stride*d['vertices']:]
- if not d['vertices'] or any(max(t)>=d['vertices'] for t in struct.iter_unpack('<3H',tri)):raise ValueError('无效顶点或三角索引')
+ start=r.skip(d['datasize'])
+ data=memoryview(r.b)[start:r.p]
+ vertex_count=d['vertices']
+ triangle_data=data[stride*vertex_count:]
+ if not vertex_count or any(a>=vertex_count or b>=vertex_count or c>=vertex_count for a,b,c in struct.iter_unpack('<3H',triangle_data)):raise ValueError('无效顶点或三角索引')
  attr=d['desc']>>44
  if not attr&1 or attr&~0x57b:raise ValueError('未支持的顶点属性布局：'+hex(attr))
  if attr&16 and not attr&8:raise ValueError('切线数据缺少对应法线字段')
@@ -72,11 +75,17 @@ def shape(n,i):
   if attr&flag:fields.append((((d['desc']>>shift)&15)*4,size,label))
  spans=sorted(fields)
  if any(offset+size>stride for offset,size,_ in spans) or any(a[0]+a[1]>b[0] for a,b in zip(spans,spans[1:])):raise ValueError('顶点字段偏移重叠或超出步长')
- for v in range(d['vertices']):
-  offset=v*stride
-  finite(struct.unpack_from('<3f' if attr&0x400 else '<3e',data,offset),'顶点坐标')
-  if attr&16:finite(struct.unpack_from('<f' if attr&0x400 else '<e',data,offset+(12 if attr&0x400 else 6)),'顶点副切线')
-  if attr&2:finite(struct.unpack_from('<2e',data,offset+((d['desc']>>8)&15)*4),'顶点 UV')
+ # Decode only the floating fields that need finiteness checks, in one strided pass.
+ # The fourth position component is bitangent X only when tangents are present.
+ scalar='f' if attr&0x400 else 'e'
+ layout='<'+('4' if attr&16 else '3')+scalar
+ if attr&2:
+  uv_offset=((d['desc']>>8)&15)*4
+  layout+=str(uv_offset-struct.calcsize(layout))+'x2e'
+ layout+=str(stride-struct.calcsize(layout))+'x'
+ vertex_data=data[:stride*vertex_count]
+ if any(not all(map(math.isfinite,values)) for values in struct.iter_unpack(layout,vertex_data)):
+  raise ValueError('顶点坐标、副切线或 UV 含非有限数值')
  if n.types[n.indices[i]]=='BSSubIndexTriShape':d['segments']=segments(r,d['triangles'])
  if n.types[n.indices[i]]=='BSMeshLODTriShape':
   # Same-format parsing only. FO76 engine support has no reference evidence.

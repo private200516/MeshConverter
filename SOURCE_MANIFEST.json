@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": "v1.0",
+  "revision": "v1.1",
   "files": [
     {
       "relative": ".gitignore",
@@ -14,8 +14,8 @@
     },
     {
       "relative": "BUILD_PROVENANCE.json",
-      "size": 3874,
-      "sha256": "e78b059a3933edfd1b9273eba2142a79f905946e13657198c25156c2f3aeadf3"
+      "size": 3718,
+      "sha256": "04f5c23f8a0823abfa4eda145646ed58ad6babe2e77eba3d8f65623fee980ba1"
     },
     {
       "relative": "LICENSE",
@@ -35,7 +35,7 @@
     {
       "relative": "Launcher.cs",
       "size": 16128,
-      "sha256": "b17f244a6042c4d1feef4db215188efca12b538360f0473fb1357ea55719edff"
+      "sha256": "ae35ad969fda0175f0554dfed60d307750f2d0bbe65f70a132e71a93d56f8de8"
     },
     {
       "relative": "MOTION_REVISION_20261117.md",
@@ -49,8 +49,8 @@
     },
     {
       "relative": "README.md",
-      "size": 9030,
-      "sha256": "5cd6429f84b3b73437f21dd665a505009e95be6c62c54e995ea0671fad68fe40"
+      "size": 9772,
+      "sha256": "a720b34e7567731ca72dc11a0fb09724270e4dd26a89cd86dcaba9d79748f06e"
     },
     {
       "relative": "RELEASE_NOTES_20261117.md",
@@ -59,8 +59,8 @@
     },
     {
       "relative": "SECURITY.md",
-      "size": 5586,
-      "sha256": "f8ea78f91dd1f25a6268e50f77da33c7f0ec0540076fe16be816dacc4b86a9cf"
+      "size": 6082,
+      "sha256": "239eacd0c5308da41f044b2c719de48fda0d7f9dfec9aeae8297f06d1eb14a1c"
     },
     {
       "relative": "SECURITY_REVISION_20261117.md",
@@ -69,8 +69,8 @@
     },
     {
       "relative": "SECURITY_VALIDATION.json",
-      "size": 1265,
-      "sha256": "219796c39576e99761aa0df2ee25cfd59fdcbdb626baa0527b10d3f8b73fde5c"
+      "size": 903,
+      "sha256": "efd0b8fc8af9b3e26ad2eeef65ac117bd6df222e54509fc538db5744f73ec3e3"
     },
     {
       "relative": "THIRD_PARTY.md",
@@ -94,8 +94,8 @@
     },
     {
       "relative": "app.py",
-      "size": 29374,
-      "sha256": "f57cd1a4fd5b67c351db500be656b9436f75d9f938f10078d60b28db4584afc3"
+      "size": 30971,
+      "sha256": "e725b7e70fa841519824a466591ca48debb6e41b3d830f0df334299e39cb6fb4"
     },
     {
       "relative": "assets/toolkit-logo.png",
@@ -104,33 +104,33 @@
     },
     {
       "relative": "batch_nif.py",
-      "size": 4637,
-      "sha256": "a17fd598a68c47750eb9d2b1148e4557da40047779385f77406f270d166dae26"
+      "size": 4463,
+      "sha256": "da96f7dc0b6e26fe926383b0329ba16c4a8d5eacae0c97036edc5d70beb40f7b"
     },
     {
       "relative": "convert_animated.py",
-      "size": 16581,
-      "sha256": "ef8dba2c8b333aa3594715c75c4414ba990c1368b34109f4f4699fc89f679156"
+      "size": 16787,
+      "sha256": "265d93b7588b64f670930f6c08556fe56bf0c7ec1aaf99914d48a8f12bdfff47"
     },
     {
       "relative": "convert_models.py",
-      "size": 16049,
-      "sha256": "02a29e94fcf3dd705243131d7d4bb692b0c6c7d7a4c215f5e4432d446bb283be"
+      "size": 16608,
+      "sha256": "a5927849021b09f4222efaaf80ab2456a46f9b9cfff08baa77afd1d5bc3de3f2"
     },
     {
       "relative": "convert_preserved.py",
-      "size": 16838,
-      "sha256": "9471804484dda42921ce39ed3bc3b14dbd46a11f027b3a23066d170551381042"
+      "size": 17207,
+      "sha256": "b7dab1a74ca0c6126ca3586c2648cd1f6e6a69d808484028b7a7ee3ceb16cf5b"
     },
     {
       "relative": "convert_reverse.py",
-      "size": 14612,
-      "sha256": "545f3485722d43a9e37949e8b68c41afc4e9a2362eaee37ec4cf4c1bef84e71f"
+      "size": 14885,
+      "sha256": "ede5f1d39bb04ad8df357088bb9535e6a04fa54a95461f1f93d730c018bd21a6"
     },
     {
       "relative": "converter.py",
-      "size": 5461,
-      "sha256": "d6498ba338876c10c163cedf6647b8a61aab7f43228060f4fb3f703f225dfd4d"
+      "size": 5532,
+      "sha256": "5efa7caafbe5caaa71d2a9e6dc77ae9f2867f7249f3ad2f874ae05dc023c9288"
     },
     {
       "relative": "corpus_inventory.py",
@@ -154,18 +154,18 @@
     },
     {
       "relative": "inspect_nif.py",
-      "size": 11635,
-      "sha256": "d694a2780c6705c2acc824193f8d191eba4c5495d9dad4d40b7131f8b8d1306b"
+      "size": 12309,
+      "sha256": "cf87ad6810ff29e04a9f90177f903d039f75a50f6b8c92851215e64869e85761"
     },
     {
       "relative": "launcher.manifest",
       "size": 386,
-      "sha256": "896cc4ccff58a18e312d545ee9b2bb4a3da09cb5c0dfc96d5a1376628f55e26b"
+      "sha256": "659db81fd7a855a30c2601ede7b96ab334b131dcb0a4f5e5efd2b03a36d6a78f"
     },
     {
       "relative": "publication_guard.py",
-      "size": 10103,
-      "sha256": "2557382ce3d0b4507a304111b3ec9b166c1b628b83dddd8126afee29a32dd136"
+      "size": 13817,
+      "sha256": "b55432d9f6c94fa2d3856202953ca55be6891fc17b0a305fb1a1167e7db4f4f6"
     },
     {
       "relative": "requirements-runtime.txt",
@@ -184,8 +184,8 @@
     },
     {
       "relative": "shader_animation.py",
-      "size": 11668,
-      "sha256": "9f13fe4cb6457272575cb7859ec4d5fba2fd6706ccf44e65e09652f4b08d5575"
+      "size": 13056,
+      "sha256": "f7357eae4b3a6153c69d9152105421c3206f5abaab21a349d8920967f5fb5d16"
     },
     {
       "relative": "shader_flags.py",
@@ -204,8 +204,8 @@
     },
     {
       "relative": "tests/test_app_performance.py",
-      "size": 2667,
-      "sha256": "2392de1a65b9ecff00b0fc49f67f2b854edb24ad74dede1d1dc917c181533ee6"
+      "size": 4723,
+      "sha256": "821cf101e143727d8c352781f43259757ca006335077aef89da2c2b2015fcead"
     },
     {
       "relative": "tests/test_common_metadata.py",
@@ -223,6 +223,11 @@
       "sha256": "02f91711c0d2383e7518297e8fd1b1f37bf5d36a1f4c260a6b9a0fe4cb21ad3b"
     },
     {
+      "relative": "tests/test_direct_workflow.py",
+      "size": 3958,
+      "sha256": "53f01795e1b4ab7b51e8072b34789e66ea9f3680f9fa730d71360408291c66ff"
+    },
+    {
       "relative": "tests/test_effect_scene_nodes.py",
       "size": 5221,
       "sha256": "e7352668da77c23d2c6a99f4c5dcf69be8f3857e0b8a961b8c0a0301a4e990d6"
@@ -231,6 +236,11 @@
       "relative": "tests/test_launcher_security.py",
       "size": 13062,
       "sha256": "556b76d74629ead70293ef42016f23119c285636db75cd94060d507d1f2bddc6"
+    },
+    {
+      "relative": "tests/test_light_controllers.py",
+      "size": 5513,
+      "sha256": "e6b9b5743d2e8447da00c2bf3d35cb97704db4e8622a459d351735e96cf1bb54"
     },
     {
       "relative": "tests/test_lod.py",
@@ -259,8 +269,8 @@
     },
     {
       "relative": "tests/test_security_hardening.py",
-      "size": 11537,
-      "sha256": "51615d7affd7afa803bd148be3f20a0416a4f47fb709c04fafd38c3139d0e8e3"
+      "size": 13966,
+      "sha256": "e2178e5f39b98b457a923f4d594b7eed5133460d4c0a04880e96a5a5c3b0cbc3"
     },
     {
       "relative": "tests/test_shader_animation.py",
@@ -314,8 +324,8 @@
     },
     {
       "relative": "ui.html",
-      "size": 1539777,
-      "sha256": "bcc0bf941fdca682905f405128cec3f72de89e665496e64c99df82d3efb32755"
+      "size": 1541175,
+      "sha256": "a50d23a36d39e36529df87312e6d1a3b39c837624566c951d6dac6753bf14c1d"
     },
     {
       "relative": "validate_samples.py",

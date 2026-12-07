@@ -13,11 +13,11 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Mesh Converter")]
 [assembly: AssemblyDescription("Transparent Python application launcher")]
 [assembly: AssemblyCompany("Private0516")]
-[assembly: AssemblyProduct("Mesh Converter 1.0")]
+[assembly: AssemblyProduct("Mesh Converter 1.1")]
 [assembly: AssemblyCopyright("Private0516")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1")]
 
 internal static class Launcher
 {
@@ -38,7 +38,7 @@ internal static class Launcher
             log = new LauncherLog(logDirectory, cli, retainLog);
             if (args.Length > 0 && (args[0] == "--help" || args[0] == "-h"))
             {
-                log.Write("Mesh Converter 1.0 / Private0516", false);
+                log.Write("Mesh Converter 1.1 / Private0516", false);
                 log.Write("No arguments: open the desktop UI.", false);
                 log.Write("--cli [arguments]       Run the batch converter; use --cli --help.", false);
                 log.Write("--inventory [arguments] Run the read-only corpus inventory.", false);
@@ -61,7 +61,7 @@ internal static class Launcher
             string script = Path.Combine(root, "app", scriptName);
             if (!File.Exists(python) || !File.Exists(script))
                 throw new FileNotFoundException("The program folder is incomplete. Keep MeshConverter.exe together with app, runtime and vendor folders.");
-            log.Write("Mesh Converter 1.0 - transparent folder distribution", false);
+            log.Write("Mesh Converter 1.1 - transparent folder distribution", false);
             log.Write("Runtime: " + python, false);
             log.Write("Entry: " + scriptName, false);
             int code = LauncherProcess.Run(root, python, script, args, skip, log, null);

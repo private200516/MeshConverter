@@ -1,8 +1,16 @@
-# Mesh Converter 1.0
+# Mesh Converter 1.1
+
+## 1.1 · 批量转换 / Batch conversion
+
+选择 NIF 或模型文件夹、选好 Mod 导出根目录，点击「开始转换」。预检可单独运行。运行时可查看当前页的进度和滚动日志，程序会保留已完成的模型，并跳过已有的目标文件。
+
+Select a NIF or a mesh folder, choose a mod export root, then start. Preflight is optional. Completed files are kept on cancellation. Existing output files are skipped.
+
+已支持一部分点光源和聚光源及其亮度、半径、颜色动画的双向转换。静态网格写出也减少了逐顶点处理。HITLOBBY 两扇小门的可见模型与开关动画可通过「仅模型」导出。其独立门叶碰撞仍需单独处理。
 
 <p><img src="assets/toolkit-logo.png" width="96" alt="76 Converter Toolkit logo"></p>
 
-> **正式版 1.0 / Release 1.0**　选择 Mod 根目录，单个 NIF 或嵌套目录均按原 meshes 路径导出。设置可关闭转换报告，实时日志继续显示。
+> 单个 NIF 或嵌套目录均按原 meshes 路径导出。设置可关闭转换报告，实时日志继续显示。
 >
 > Select the shared mod root to preserve the original meshes path, even for a single NIF. Conversion reports are optional and live progress stays available. [测试记录 / Validation](SECURITY_VALIDATION.json)
 
@@ -20,7 +28,7 @@
 
 ## Windows 下载
 
-[Windows 下载 / Release 1.0](https://github.com/private200516/MeshConverter/releases/tag/v1.0) · [SHA256 校验文件](https://github.com/private200516/MeshConverter/releases/download/v1.0/SHA256SUMS.txt)
+[Windows 下载 / Release 1.1](https://github.com/private200516/MeshConverter/releases/tag/v1.1) · [SHA256 校验文件](https://github.com/private200516/MeshConverter/releases/download/v1.1/SHA256SUMS.txt)
 
 下载后先核对 ZIP 的 SHA256，再完整解压，并保留包内配套目录。Windows 分发包与源码开发包分别审核，文件布局以下载包内说明为准；下文的源码环境说明不描述 ZIP 内的组件。
 
@@ -47,7 +55,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -B -X utf8 .\app.py
 ```
 
-选择 NIF 文件或目录，指定与 Texture Converter 共用的 Mod 根目录，再扫描并转换。例如单独选择 `FO76/meshes/setdressing/shovel01.nif` 并导出到 `MyMod`，会得到 `MyMod/meshes/setdressing/shovel01.nif`。打散存放、没有 `meshes` 上级目录的文件，采用所选输入目录内的相对路径。带蒙皮的输入可选择相应的目标骨架。
+选择 NIF 文件或目录，指定与 Texture Converter 共用的 Mod 根目录，点击「开始转换」。如需先查看哪些模型受支持，可点击「仅预检」。例如单独选择 `FO76/meshes/setdressing/shovel01.nif` 并导出到 `MyMod`，会得到 `MyMod/meshes/setdressing/shovel01.nif`。打散存放、没有 `meshes` 上级目录的文件，采用所选输入目录内的相对路径。带蒙皮的输入可选择相应的目标骨架。
 
 ## CLI
 

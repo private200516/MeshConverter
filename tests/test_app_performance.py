@@ -42,4 +42,42 @@ class QueueSnapshotTests(unittest.TestCase):
         self.assertEqual(self.api.snapshot(snap['log_total'])['logs'],[])
         self.api._log('last');self.assertEqual(self.api.snapshot(2100)['logs'][0]['message'],'last')
 
+    def test_incremental_follows_reuses_overlap_and_sends_only_edited_rows(self):
+        first=self.api.snapshot(row_offset=0)
+        self.api._change_row(self.rows[5],detail='active')
+        self.api._change_row(self.rows[640],status='done')
+        delta=self.api.snapshot(0,1,250,first['rows_revision'],0,250,True)
+        self.assertNotIn('rows',delta)
+        self.assertEqual([index for index,_ in delta['row_changes']],[5,250])
+        self.assertEqual(delta['row_changes'][0][1]['detail'],'active')
+        self.assertNotIn('result',delta['row_changes'][0][1])
+        self.api._change_row(self.rows[900],detail='out of view')
+        pinned=self.api.snapshot(0,1,250,delta['rows_revision'],1,250,True)
+        self.assertEqual(pinned['row_changes'],[])
+        backwards=self.api.snapshot(0,0,250,pinned['rows_revision'],1,250,True)
+        self.assertEqual([index for index,_ in backwards['row_changes']],[0])
+
+    def test_incremental_reloads_after_queue_reset_or_evicted_revision(self):
+        first=self.api.snapshot()
+        for i in range(1040):
+            self.api._change_row(self.rows[i%len(self.rows)],detail=str(i))
+        full=self.api.snapshot(0,0,250,first['rows_revision'],0,250,True)
+        self.assertEqual(len(full['rows']),250)
+        self.api._update(rows=self.rows[:25])
+        reset=self.api.snapshot(0,0,250,full['rows_revision'],0,250,True)
+        self.assertEqual(len(reset['rows']),25)
+        self.assertNotIn('row_changes',reset)
+
+    def test_incremental_log_bursts_are_bounded_and_drain_in_order(self):
+        for i in range(2050):
+            self.api._log(str(i))
+        ids=[]
+        while True:
+            page=self.api.snapshot(after_log=ids[-1] if ids else 0,incremental=True)
+            self.assertLessEqual(len(page['logs']),128)
+            ids.extend(entry['id'] for entry in page['logs'])
+            if not page.get('more_logs'):break
+        self.assertEqual(ids,list(range(51,2051)))
+        self.assertIn('error',self.api.snapshot(incremental=1))
+
 if __name__=='__main__':unittest.main()

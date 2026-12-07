@@ -10,7 +10,7 @@ import math
 import struct
 from pathlib import Path
 
-from inspect_nif import Nif, Reader, NODE_TYPES as NODES
+from inspect_nif import Nif, Reader, NODE_TYPES as NODES, LIGHT_TYPES
 from convert_models import Writer, P, sized, COMMON_EXTRA_TYPES, validate_extra
 from convert_preserved import shape, skin_instance, validate_weights, ref
 from convert_animated import CONTROLLERS, ANIM, validate_animation
@@ -20,7 +20,8 @@ from shader_animation import SCALAR_CONTROLLERS, convert_controller_block, conve
 SHAPES = {'BSTriShape', 'BSSubIndexTriShape'}
 ANIMATION = ANIM
 
-COMMON = NODES | SHAPES | ANIMATION | COMMON_EXTRA_TYPES | {
+SCENE_TYPES = NODES | SHAPES | LIGHT_TYPES
+COMMON = SCENE_TYPES | ANIMATION | COMMON_EXTRA_TYPES | {
     'BSSkin::Instance', 'BSSkin::BoneData', 'BSConnectPoint::Parents',
     'BSConnectPoint::Children', 'BSXFlags', 'NiAlphaProperty',
     'NiStringExtraData', 'NiIntegerExtraData', 'NiFloatExtraData',
@@ -112,7 +113,7 @@ def validate_tree(n, descriptors):
     for root in n.roots:
         visit(root)
     for index, d in descriptors.items():
-        if d['type'] in SHAPES and index not in visited:
+        if d['type'] in SHAPES | LIGHT_TYPES and index not in visited:
             raise ValueError('存在未连接到根节点的网格')
 
 
@@ -123,7 +124,7 @@ def validate_metadata(n):
     for i, type_id in enumerate(n.indices):
         typ, block = n.types[type_id], n.blocks[i]
         r = Reader(block)
-        if typ in NODES | SHAPES:
+        if typ in SCENE_TYPES:
             d = n.av(r)
             d.update(id=i, type=typ)
             ref(n, d['ctrl'], CONTROLLERS, '节点控制器', True)
@@ -133,7 +134,11 @@ def validate_metadata(n):
             if typ in NODES:
                 d.update(n.node_fields(r,typ))
                 for child in d['children']:
-                    ref(n, child, NODES | SHAPES, '子节点', True)
+                    ref(n, child, SCENE_TYPES, '子节点', True)
+            elif typ in LIGHT_TYPES:
+                if d['collision'] != -1:
+                    raise ValueError('不支持将碰撞直接绑定到灯光')
+                d.update(n.light_fields(r,typ))
             descriptors[i] = d
         elif typ in COMMON_EXTRA_TYPES:
             validate_extra(n, typ, block)
@@ -211,6 +216,7 @@ def convert(src, dest, collision=True, dry_run=False, reference_root=None, _nif=
     if physical:
         warnings.append('用户选择了无碰撞输出：原 Havok 物理数据已移除。')
     shape_map = dict(shapes)
+    packed_bounds = {}
     for i,(typ,b) in enumerate(w.blocks.copy()):
         if typ in ANIMATION:
             w.set(i, convert_animation_block(n, i, 155, w))
@@ -227,7 +233,8 @@ def convert(src, dest, collision=True, dry_run=False, reference_root=None, _nif=
                 w.set(i,b)
         if typ in SHAPES:
             d = shape_map[i]
-            w.set(i, b[:d['boundend']] + P('6f', *bounds(n,d)) + b[d['boundend']:])
+            packed_bounds[i] = P('6f', *bounds(n,d))
+            w.set(i, b[:d['boundend']] + packed_bounds[i] + b[d['boundend']:])
         elif typ in ('BSLightingShaderProperty', 'BSEffectShaderProperty'):
             converted = external_shader(n,b,typ == 'BSLightingShaderProperty')
             if converted is None:
@@ -275,15 +282,13 @@ def convert(src, dest, collision=True, dry_run=False, reference_root=None, _nif=
         od = shape(out,i)
         if out.blocks[i][od['dataoffset']:] != n.blocks[i][d['dataoffset']:]:
             raise ValueError('几何、蒙皮或分区数据发生变化')
-        actual = struct.unpack_from('<6f',out.blocks[i],od['boundend'])
-        expected = struct.unpack('<6f',P('6f',*bounds(n,d)))
-        if actual != expected:
+        if out.blocks[i][od['boundend']:od['boundend']+24] != packed_bounds[i]:
             raise ValueError('FO76 包围盒回读失败')
     for i,t in enumerate(n.indices):
         if n.types[t] in COMMON_EXTRA_TYPES and not (physical and n.types[t] == 'BSXFlags'):
             if out.blocks[i] != n.blocks[i]:
                 raise ValueError('公共节点元数据发生变化')
-        if n.types[t] in ANIMATION | {'BSSkin::Instance','BSSkin::BoneData'} and out.blocks[i] != (convert_animation_block(n, i, 155, w) if n.types[t] in ANIMATION else n.blocks[i]):
+        if n.types[t] in ANIMATION | LIGHT_TYPES | {'BSSkin::Instance','BSSkin::BoneData'} and out.blocks[i] != (convert_animation_block(n, i, 155, w) if n.types[t] in ANIMATION else n.blocks[i]):
             raise ValueError('动画或骨骼数据发生变化')
     info.update(input=str(src), output=str(dest),
                 source_sha256=n.source_sha256)

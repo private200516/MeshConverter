@@ -6,18 +6,19 @@ No engine playback or material conversion is implied by structural validation.
 """
 import math
 import struct
-from inspect_nif import Reader, MAX_TABLE_ITEMS
+from inspect_nif import Reader, MAX_TABLE_ITEMS, LIGHT_TYPES
 
 FLOATS = {'NiFloatInterpolator', 'NiBlendFloatInterpolator'}
 POINTS = {'NiPoint3Interpolator', 'NiBlendPoint3Interpolator'}
 BOOLS = {'NiBoolInterpolator', 'NiBoolTimelineInterpolator', 'NiBlendBoolInterpolator'}
 INTERPOLATORS = FLOATS | POINTS | BOOLS | {'NiBlendTransformInterpolator'}
 KEY_DATA = {'NiFloatData', 'NiPosData', 'NiBoolData'}
+LIGHT_CONTROLLERS = {'NiLightColorController', 'NiLightDimmerController', 'NiLightRadiusController'}
 SCALAR_CONTROLLERS = {
     'BSEffectShaderPropertyFloatController', 'BSEffectShaderPropertyColorController',
     'BSLightingShaderPropertyFloatController', 'BSLightingShaderPropertyColorController',
     'BSNiAlphaPropertyTestRefController', 'NiVisController',
-}
+} | LIGHT_CONTROLLERS
 EXTRA_ANIM = INTERPOLATORS | KEY_DATA | SCALAR_CONTROLLERS
 DEFAULT_AV = {'NiNode', 'BSFadeNode', 'BSValueNode', 'BSTriShape', 'BSSubIndexTriShape'}
 VARIABLES = {
@@ -91,6 +92,8 @@ def validate_shared_block(n, index, controllers=None, av_types=None):
             target_types = {'BSLightingShaderProperty'}
         elif typ.startswith('BSEffect'):
             target_types = {'BSEffectShaderProperty'}
+        elif typ in LIGHT_CONTROLLERS:
+            target_types = LIGHT_TYPES
         elif typ == 'BSNiAlphaPropertyTestRefController':
             target_types = {'NiAlphaProperty'}
         else:
@@ -101,6 +104,11 @@ def validate_shared_block(n, index, controllers=None, av_types=None):
         _ref(n, interpolator, allowed, '动画插值器', True)
         report.update(next=nxt, target=target, flags=flags, frequency=frequency,
                       phase=phase, start=start, stop=stop, interpolator=interpolator)
+        if typ == 'NiLightColorController':
+            color = r.get('H')[0]
+            if color not in (0, 1):
+                raise ValueError('Invalid light color controller channel')
+            report['target_color'] = color
         if typ in VARIABLES:
             variable = r.u()
             canonical = canonical_variable(typ, variable, n.bs)
@@ -174,7 +182,7 @@ def effect_with_controller(n, block, owners=None):
     net = n.net(r)
     if net['extra']:
         raise ValueError('特效额外属性未支持')
-    _ref(n, net['ctrl'], SCALAR_CONTROLLERS, '特效控制器', True)
+    _ref(n, net['ctrl'], {'BSEffectShaderPropertyFloatController', 'BSEffectShaderPropertyColorController'}, '特效控制器', True)
     result, note = effect(n, block[:8] + P('i', -1) + block[12:], owners)
     return result[:8] + P('i', net['ctrl']) + result[12:], note
 
@@ -209,10 +217,22 @@ def animation_semantics(reports):
 
 def validate_sequence_binding(n, interpolator, controller, names):
     if controller == -1:
-        if names[2] in VARIABLES:
+        if names[2] in VARIABLES or names[2] in LIGHT_CONTROLLERS:
             raise ValueError('着色器序列缺少可验证的控制器引用')
         return None
     typ = n.types[n.indices[controller]]
+    if typ in LIGHT_CONTROLLERS:
+        allowed = POINTS if typ == 'NiLightColorController' else FLOATS
+        _ref(n, interpolator, allowed, '灯光序列插值器', True)
+        light = validate_shared_block(n, controller, {'NiControllerManager','NiMultiTargetTransformController','NiTransformController'})
+        if names[0] and names[0] != n.net(Reader(n.blocks[light['target']]))['name']:
+            raise ValueError('灯光序列目标名称不一致')
+        if names[2] and names[2] != typ:
+            raise ValueError('灯光序列控制器类型名称不一致')
+        channel = ('Diffuse', 'Ambient')[light['target_color']] if typ == 'NiLightColorController' else ''
+        if names[3] and names[3] != channel:
+            raise ValueError('灯光序列控制器颜色通道不一致')
+        return None
     if typ not in VARIABLES:
         return None
     report = validate_shared_block(n, controller, {n.types[t] for t in n.indices if 'Controller' in n.types[t]})

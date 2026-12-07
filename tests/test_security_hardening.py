@@ -1,6 +1,7 @@
 """Generated attacks only: bounded parsing, publication, traversal and bridge."""
 import copy
 import hashlib
+import json
 import os
 from pathlib import Path
 import struct
@@ -18,7 +19,7 @@ from app import Api
 from convert_models import Writer, P, IDENTITY
 from converter import convert_file
 from inspect_nif import Nif, Reader
-from publication_guard import OutputBoundary
+from publication_guard import OutputBoundary, open_nif_source
 from shader_animation import _keys as scalar_keys
 from skin_reference import skeleton_profiles
 from test_corpus_inventory import nif_bytes
@@ -66,7 +67,7 @@ class UntrustedNifTests(unittest.TestCase):
                     writer.write(b'y' * 256)
                 return self.stream.read(count)
 
-        with patch.object(Path, 'open', return_value=GrowingStream()), patch.object(inspect_nif, 'MAX_NIF_BYTES', 64):
+        with patch.object(inspect_nif, 'open_nif_source', return_value=GrowingStream()), patch.object(inspect_nif, 'MAX_NIF_BYTES', 64):
             with self.assertRaisesRegex(ValueError, 'changed while'):
                 inspect_nif.read_nif_bytes(self.source)
         self.assertEqual(requested, [17])
@@ -113,6 +114,60 @@ class UntrustedNifTests(unittest.TestCase):
         reader = Reader(P('II', inspect_nif.MAX_TABLE_ITEMS + 1, 1))
         with self.assertRaisesRegex(ValueError, 'key count exceeds'):
             scalar_keys(reader, 1)
+
+
+class BatchFileLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.input = root / 'input'
+        self.input.mkdir()
+        self.output = root / 'out'
+        self.boundary = OutputBoundary(self.output, self.input)
+
+    def test_report_is_committed_only_after_writer_closes(self):
+        report = self.output / 'reports' / 'batch.json'
+        original = json.dump
+
+        def complete(data, stream, **options):
+            self.assertFalse(report.exists())
+            original(data, stream, **options)
+            self.assertFalse(report.exists())
+
+        with patch('publication_guard.json.dump', side_effect=complete):
+            self.boundary.write_report(report, {'completed': 2})
+        self.assertEqual(json.loads(report.read_bytes()), {'completed': 2})
+        with self.assertRaises(FileExistsError):
+            self.boundary.write_report(report, {'completed': 1})
+        self.assertEqual(json.loads(report.read_bytes()), {'completed': 2})
+
+    def test_report_write_error_removes_only_partial_report(self):
+        report = self.output / 'reports' / 'batch.json'
+        self.boundary.write_report(report.with_name('earlier.json'), {'ok': True})
+
+        def incomplete(data, stream, **options):
+            stream.write('{')
+            raise OSError('simulated write error')
+
+        with patch('publication_guard.json.dump', side_effect=incomplete):
+            with self.assertRaisesRegex(OSError, 'simulated write error'):
+                self.boundary.write_report(report, {'ok': False})
+        self.assertEqual([p.name for p in report.parent.iterdir()], ['earlier.json'])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows sharing semantics')
+    def test_open_nif_allows_concurrent_reader_and_releases_write_lock(self):
+        source = self.input / 'test.nif'
+        helper(source)
+        expected = source.read_bytes()
+        with open_nif_source(source) as stream:
+            self.assertEqual(source.read_bytes(), expected)
+            with self.assertRaises(PermissionError):
+                with source.open('r+b'):
+                    pass
+            self.assertEqual(stream.read(), expected)
+        with source.open('r+b') as writable:
+            self.assertEqual(writable.read(), expected)
 
 
 class PublicationAttackTests(unittest.TestCase):

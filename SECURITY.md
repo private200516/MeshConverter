@@ -1,6 +1,10 @@
 # Security / 安全说明
 
-Revision: v1.0 · Private0516
+Revision: v1.1 · Private0516
+
+Windows 版在读取 NIF 时固定输入文件及其父目录，在写出和提交期间固定目标目录。转换后的 NIF 经回读校验再发布。JSON 报告也在同目录暂存，已有目标文件会保留。
+
+On Windows, the converter holds handles to source files and their directory chain during reads, and to output directories during writing and publication. It checks the staged NIF before publication. JSON reports also use same-directory staging and exclusive publication.
 
 校验 NIF 行为图路径和标志，共享碰撞节点及动画控制器链受检查。
 

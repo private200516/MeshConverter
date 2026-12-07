@@ -2,7 +2,7 @@
 """Restricted FO76 static BSTriShape -> FO4 converter. Never overwrites input."""
 import sys,struct,json,math,hashlib
 from pathlib import Path, PureWindowsPath
-from inspect_nif import Nif,Reader,MAX_TABLE_ITEMS,NODE_TYPES
+from inspect_nif import Nif,Reader,MAX_TABLE_ITEMS,NODE_TYPES,LIGHT_TYPES
 from havok.bhk_autopack import pack_compressed_mesh
 from havok.bhk_autounpack import parse_bytes
 P=lambda f,*a:struct.pack('<'+f,*a)
@@ -37,7 +37,9 @@ class Writer:
   # Conversion routes use exclusive creation: an attacker creating a hard link
   # after their absence check must not cause an existing file to be truncated.
   with path.open('xb' if exclusive else 'wb') as stream:
-   stream.write(h+b''.join(b for t,b in self.blocks)+P('Ii',1,0))
+   stream.write(h)
+   stream.writelines(block for _,block in self.blocks)
+   stream.write(P('Ii',1,0))
 def geometry(n,d):
  b=n.blocks[d['id']];stride=(d['desc']&15)*4; attr=d['desc']>>44
  assert attr&1 and not attr&0x40,'Skinned/unsupported vertices'
@@ -54,7 +56,8 @@ EXTRA_TYPES={'BSXFlags','BSBound','BSInvMarker','NiStringExtraData','NiStringsEx
 # These shared layouts are fully parsed before copying. BinaryExtraData is an
 # opaque payload and does not gain skin/animation/reverse support from this set.
 COMMON_EXTRA_TYPES=EXTRA_TYPES-{'NiBinaryExtraData'}
-STATIC_TYPES=NODE_TYPES|SHAPE_TYPES|EXTRA_TYPES|{'BSLightingShaderProperty','BSEffectShaderProperty',
+SCENE_TYPES=NODE_TYPES|SHAPE_TYPES|LIGHT_TYPES
+STATIC_TYPES=SCENE_TYPES|EXTRA_TYPES|{'BSLightingShaderProperty','BSEffectShaderProperty',
  'BSShaderTextureSet','NiAlphaProperty','bhkNPCollisionObject','bhkPhysicsSystem'}
 
 def extra_count(r,minimum_entry_size):
@@ -164,7 +167,7 @@ def convert(src,dest,material_prefix=None,collision=True,dry_run=False,_nif=None
   if old in mapping and old!=source_root:return mapping[old]
   if old not in ds:raise ValueError('Unsupported scene graph block '+str(old))
   d=ds[old];typ=d['type']
-  if typ not in NODE_TYPES|SHAPE_TYPES:raise ValueError('Unsupported scene node: '+typ)
+  if typ not in SCENE_TYPES:raise ValueError('Unsupported scene node: '+typ)
   if d['ctrl']!=-1:raise ValueError('Node controllers must use the animation route')
   if d['collision']!=-1 and n.types[n.indices[d['collision']]]!='bhkNPCollisionObject':raise ValueError('Unsupported collision object')
   active.add(old);idx=root if old==source_root else w.add(typ);mapping[old]=idx
@@ -179,6 +182,9 @@ def convert(src,dest,material_prefix=None,collision=True,dry_run=False,_nif=None
      parents[child]=old
     converted.append(visit(child,camera_facing or typ=='NiBillboardNode'))
    w.set(idx,av+P('I',len(converted))+b''.join(P('i',c) for c in converted)+suffix)
+  elif typ in LIGHT_TYPES:
+   if d['collision']!=-1:raise ValueError('不支持将碰撞直接绑定到灯光')
+   w.set(idx,av+n.blocks[old][d['avend']:])
   else:
    if collision and camera_facing:raise ValueError('朝向相机的网格无法生成固定碰撞；可选择仅转换模型')
    validated=parse_shape(n,old)
@@ -196,7 +202,7 @@ def convert(src,dest,material_prefix=None,collision=True,dry_run=False,_nif=None
  visit(source_root)
  if any(n.types[t]=='BSBehaviorGraphExtraData' and i not in mapping for i,t in enumerate(n.indices)):
   raise ValueError('Unattached behavior graph would be lost')
- unreachable=[i for i,d in ds.items() if d['type'] in NODE_TYPES|SHAPE_TYPES and i not in mapping]
+ unreachable=[i for i,d in ds.items() if d['type'] in SCENE_TYPES and i not in mapping]
  if unreachable:raise ValueError('Unreachable scene nodes would be lost: '+str(unreachable[:8]))
  verts=[];faces=[];seen={};degenerate=0
  def world(v,old):
@@ -246,8 +252,12 @@ def convert(src,dest,material_prefix=None,collision=True,dry_run=False,_nif=None
   target=parse_shape(out,idx)
   if out.blocks[idx][target['dataoffset']:]!=n.blocks[old][d['dataoffset']:]:raise ValueError('Geometry or partition data changed')
  for old,idx in mapping.items():
-  if old in ds and ds[old]['type'] in NODE_TYPES|SHAPE_TYPES:
+  if old in ds and ds[old]['type'] in SCENE_TYPES:
    if od[idx]['transform']!=ds[old]['transform'] or od[idx]['flags']!=ds[old]['flags']:raise ValueError('Scene transform or flags changed')
+   if ds[old]['type'] in LIGHT_TYPES:
+    target,source=od[idx],ds[old]
+    if target['type']!=source['type'] or target['name']!=source['name'] or target['extra']!=[mapping[x] for x in source['extra']] or out.blocks[idx][target['avend']:]!=n.blocks[old][source['avend']:]:
+     raise ValueError('灯光类型、绑定或参数回读失败')
    if ds[old]['type'] in NODE_TYPES:
     target,source=od[idx],ds[old]
     children=[mapping[child] if child!=-1 else -1 for child in source['children']]

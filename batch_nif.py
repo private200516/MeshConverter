@@ -75,10 +75,7 @@ def main():
         report = dict(build=BUILD, direction=args.direction, collision=not args.no_collision,
                       reference=str(args.reference) if args.reference else None, preflight=args.preflight,
                       game_verified=False, counts=counts, files=records)
-        report_boundary.prepare_parent(report_path)
-        with report_path.open('x', encoding='utf-8') as stream:
-            json.dump(report, stream, ensure_ascii=True, indent=2)
-        report_boundary.validate(report_path)
+        report_boundary.write_report(report_path, report)
     print(json.dumps({'report': str(report_path) if report_path else None, 'counts': counts}, ensure_ascii=True), flush=True)
     return 1 if counts['rejected'] else 0
 

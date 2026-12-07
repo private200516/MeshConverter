@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "product": "MeshConverter",
-  "public_version": "1.0",
-  "revision": "v1.0",
+  "public_version": "1.1",
+  "revision": "v1.1",
   "logo": {
     "source": "assets/toolkit-logo.png",
     "png_sha256": "31d8430db3b46afc4d30f1608935018eb7ef439021d8ff3c6a032c6201ddc35c",
@@ -22,9 +22,9 @@
   },
   "launcher": {
     "source": "Launcher.cs",
-    "source_sha256": "b17f244a6042c4d1feef4db215188efca12b538360f0473fb1357ea55719edff",
-    "manifest_sha256": "896cc4ccff58a18e312d545ee9b2bb4a3da09cb5c0dfc96d5a1376628f55e26b",
-    "exe_sha256": "09df0c2ae66dc78185bae610249e35678f86451805726a7c2d201470bd0fd7de",
+    "source_sha256": "ae35ad969fda0175f0554dfed60d307750f2d0bbe65f70a132e71a93d56f8de8",
+    "manifest_sha256": "659db81fd7a855a30c2601ede7b96ab334b131dcb0a4f5e5efd2b03a36d6a78f",
+    "exe_sha256": "5ac63050e5b0b3f75c7cb44f6b43306ed331ea9afbc029f9cecb12d9e2ebf4db",
     "compiler": "Windows .NET Framework v4 x64 C# compiler",
     "compiler_sha256": "eca02e6b15cde93009a59a3d129d5a77fb5008f2e1cf62cf573b6737c747ecc3",
     "build_script": "tools/build_launcher.ps1",
@@ -59,17 +59,16 @@
     ]
   },
   "local_application_changes": {
-    "app.py": "f57cd1a4fd5b67c351db500be656b9436f75d9f938f10078d60b28db4584afc3",
-    "batch_nif.py": "a17fd598a68c47750eb9d2b1148e4557da40047779385f77406f270d166dae26",
-    "convert_animated.py": "ef8dba2c8b333aa3594715c75c4414ba990c1368b34109f4f4699fc89f679156",
-    "convert_models.py": "02a29e94fcf3dd705243131d7d4bb692b0c6c7d7a4c215f5e4432d446bb283be",
-    "convert_preserved.py": "9471804484dda42921ce39ed3bc3b14dbd46a11f027b3a23066d170551381042",
-    "convert_reverse.py": "545f3485722d43a9e37949e8b68c41afc4e9a2362eaee37ec4cf4c1bef84e71f",
-    "converter.py": "d6498ba338876c10c163cedf6647b8a61aab7f43228060f4fb3f703f225dfd4d",
-    "inspect_nif.py": "d694a2780c6705c2acc824193f8d191eba4c5495d9dad4d40b7131f8b8d1306b",
-    "publication_guard.py": "2557382ce3d0b4507a304111b3ec9b166c1b628b83dddd8126afee29a32dd136",
-    "selftest.py": "154bfdab111fbc23672e35a3d3b4c8ae4519c556eff2dfd420a03399ed61b570",
-    "trusted_ui.py": "5b5b95fce967f540b4d4a787f2d78dadfa200dc23d30c66a004376d3cfa733ab",
-    "ui.html": "bcc0bf941fdca682905f405128cec3f72de89e665496e64c99df82d3efb32755"
+    "convert_animated.py": "265d93b7588b64f670930f6c08556fe56bf0c7ec1aaf99914d48a8f12bdfff47",
+    "convert_models.py": "a5927849021b09f4222efaaf80ab2456a46f9b9cfff08baa77afd1d5bc3de3f2",
+    "convert_preserved.py": "b7dab1a74ca0c6126ca3586c2648cd1f6e6a69d808484028b7a7ee3ceb16cf5b",
+    "convert_reverse.py": "ede5f1d39bb04ad8df357088bb9535e6a04fa54a95461f1f93d730c018bd21a6",
+    "inspect_nif.py": "cf87ad6810ff29e04a9f90177f903d039f75a50f6b8c92851215e64869e85761",
+    "shader_animation.py": "f7357eae4b3a6153c69d9152105421c3206f5abaab21a349d8920967f5fb5d16",
+    "ui.html": "a50d23a36d39e36529df87312e6d1a3b39c837624566c951d6dac6753bf14c1d",
+    "converter.py": "5efa7caafbe5caaa71d2a9e6dc77ae9f2867f7249f3ad2f874ae05dc023c9288",
+    "app.py": "e725b7e70fa841519824a466591ca48debb6e41b3d830f0df334299e39cb6fb4",
+    "publication_guard.py": "b55432d9f6c94fa2d3856202953ca55be6891fc17b0a305fb1a1167e7db4f4f6",
+    "batch_nif.py": "da96f7dc0b6e26fe926383b0329ba16c4a8d5eacae0c97036edc5d70beb40f7b"
   }
 }

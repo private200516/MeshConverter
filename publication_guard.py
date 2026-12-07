@@ -1,15 +1,15 @@
 """Approved output boundaries shared by CLI, worker and GUI publication.
 
-This is path-based hardening, not a handle-relative filesystem sandbox.  An
-untrusted process able to rename ancestors concurrently can still race a final
-check and the existing converter writers.  Keep output trees under the user's
-control; never claim this eliminates adversarial TOCTOU races.
+Windows operations hold directory handles through sensitive reads and writes.
+Other platforms recheck the approved paths. Outputs use exclusive creation.
 """
 import os
+import json
 import stat
 import time
 import uuid
 from collections import Counter
+from contextlib import contextmanager, ExitStack
 from pathlib import Path, PureWindowsPath
 
 _REPARSE_POINT = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400)
@@ -94,6 +94,88 @@ def _within(path, root):
     return path == root or path.is_relative_to(root)
 
 
+if os.name == 'nt':
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    class _AttributeTagInfo(ctypes.Structure):
+        _fields_ = [('attributes', wintypes.DWORD), ('tag', wintypes.DWORD)]
+
+    _kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    _create = _kernel.CreateFileW
+    _create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    _create.restype = wintypes.HANDLE
+    _inspect = _kernel.GetFileInformationByHandleEx
+    _inspect.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    _close = _kernel.CloseHandle
+    _close.argtypes = [wintypes.HANDLE]
+
+    def _entry_handle(path, directory):
+        # OPEN_EXISTING | OPEN_REPARSE_POINT: inspect the entry that was opened.
+        # Directory handles deny share-delete. Input file handles also deny writes.
+        handle = _create(str(path), 0x80 if directory else 0x80000000,
+                         3 if directory else 1, None, 3, 0x02200000, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            info = _AttributeTagInfo()
+            if not _inspect(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if info.attributes & _REPARSE_POINT or bool(info.attributes & 0x10) != directory:
+                raise ValueError('Unexpected file type or reparse point: ' + str(path))
+        except BaseException:
+            _close(handle)
+            raise
+        return handle
+
+
+def _hold_directory(part, stack):
+    if os.name == 'nt':
+        stack.callback(_close, _entry_handle(part, True))
+    else:
+        info = part.lstat()
+        if _is_reparse(info) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError('Expected an ordinary directory: ' + str(part))
+
+
+@contextmanager
+def _directory_chain(directory, before_create=None):
+    """Walk root to leaf, retaining every Windows parent until the operation ends."""
+    with ExitStack() as stack:
+        for part in (*reversed(directory.parents), directory):
+            try:
+                _hold_directory(part, stack)
+            except FileNotFoundError:
+                if before_create is None:
+                    raise
+                before_create(part.parent, required=True)
+                try:
+                    part.mkdir()
+                except FileExistsError:
+                    pass
+                _hold_directory(part, stack)
+        yield
+
+
+@contextmanager
+def open_nif_source(value):
+    path = absolute_path(value)
+    with _directory_chain(path.parent):
+        if os.name == 'nt':
+            handle = _entry_handle(path, False)
+            try:
+                descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+            except BaseException:
+                _close(handle)
+                raise
+        else:
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as stream:
+            yield stream
+
+
 class OutputBoundary:
     """Fail closed on escaped paths, reparse ancestors and observed replacements."""
 
@@ -169,19 +251,29 @@ class OutputBoundary:
             raise ValueError('Source resolution escaped its approved directory')
         return source
 
-    def prepare_parent(self, value):
+    @contextmanager
+    def writing(self, value):
         path = self.validate(value, must_be_absent=True)
-        for directory in (*reversed(path.parent.parents), path.parent):
+        with _directory_chain(path.parent, self._check_directory):
+            yield self.validate(path, must_be_absent=True)
+
+    def prepare_parent(self, value):
+        with self.writing(value) as path:
+            return path
+
+    def write_report(self, target, data):
+        """Expose the report name only after successful serialization and close."""
+        with self.writing(target) as target:
+            staged = target.with_name('.mesh-converter-' + uuid.uuid4().hex + '.tmp')
+            created = False
             try:
-                directory.lstat()
-            except FileNotFoundError:
-                self._check_directory(directory.parent, required=True)
-                try:
-                    directory.mkdir()
-                except FileExistsError:
-                    pass
-            self._check_directory(directory, required=True)
-        return self.validate(path, must_be_absent=True)
+                with staged.open('x', encoding='utf-8') as stream:
+                    created = True
+                    json.dump(data, stream, ensure_ascii=True, indent=2)
+                return self.publish(staged, target)
+            finally:
+                if created:
+                    self.cleanup(staged)
 
     def publish(self, staged, target):
         """Same-directory atomic publication, never replace an existing target."""
@@ -192,14 +284,15 @@ class OutputBoundary:
         info = staged.lstat()
         if not stat.S_ISREG(info.st_mode) or _is_reparse(info) or info.st_nlink != 1:
             raise ValueError('Staged output must be a regular file with one link')
-        self.validate(staged)
-        self.validate(target, must_be_absent=True)
-        if os.name == 'nt':
-            os.rename(staged, target)  # Windows refuses an existing destination.
-        else:
-            os.link(staged, target)  # POSIX rename would overwrite.
-            self.cleanup(staged)
-        self.validate(target)
+        with _directory_chain(target.parent):
+            self.validate(staged)
+            self.validate(target, must_be_absent=True)
+            if os.name == 'nt':
+                os.rename(staged, target)  # Windows refuses an existing destination.
+            else:
+                os.link(staged, target)  # POSIX rename would overwrite.
+                self.cleanup(staged)
+            self.validate(target)
         return target
 
     def cleanup(self, staged):
@@ -214,8 +307,9 @@ class OutputBoundary:
             info = staged.lstat()
             if not stat.S_ISREG(info.st_mode) or _is_reparse(info):
                 return False
-            self.validate(staged)
-            staged.unlink()
+            with _directory_chain(staged.parent):
+                self.validate(staged)
+                staged.unlink()
             return True
         except (OSError, ValueError):
             # If a directory changed, leave the file for manual inspection.

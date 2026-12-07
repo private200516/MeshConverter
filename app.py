@@ -1,6 +1,7 @@
 """NIF SHIFT desktop host. GPL-3.0. Local-only model conversion."""
 import copy,json,multiprocessing as mp,os,sys,threading,time,uuid
 from collections import deque, Counter
+from itertools import islice
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from pathlib import Path
 from converter import convert_file, DIRECTIONS, BUILD
@@ -70,6 +71,7 @@ class Api:
         self._process=None;self._connection=None;self._workers={};self._batch_started=None;self._batch_elapsed=0.0
         self._batch_source_root=None
         self._rows_identity=None;self._rows_count=0;self._status_counts=Counter();self._rows_revision=0
+        self._row_edits=deque(maxlen=1024)
         self.state={'phase':'idle','input':'','output':'','reference':'','direction':'76-to-4','rows':[],'completed':0,'message':'选择源模型目录与独立输出目录','report':'','write_report':True,'build':BUILD}
     def _index_rows(self):
         """Rebuild only when replacing the queue; per-file changes use _change_row."""
@@ -78,6 +80,7 @@ class Api:
             self._rows_identity=rows;self._rows_count=len(rows)
             self._status_counts=Counter(row['status'] for row in rows)
             self._rows_revision+=1
+            self._row_edits.clear()
     def _change_row(self,row,**changes):
         with self._guard:
             self._index_rows()
@@ -87,13 +90,14 @@ class Api:
                 if not self._status_counts[before]:del self._status_counts[before]
                 self._status_counts[after]+=1
             row.update(changes);self._rows_revision+=1
-    def snapshot(self,after_log=0,row_offset=-1,row_limit=250,after_rows_revision=-1,after_row_offset=-1,after_row_limit=250):
+            self._row_edits.append(id(row))
+    def snapshot(self,after_log=0,row_offset=-1,row_limit=250,after_rows_revision=-1,after_row_offset=-1,after_row_limit=250,incremental=False):
         # Bridge arguments are JSON data, never coercible Python objects or
         # booleans/strings standing in for pagination integers.
         arguments=(after_log,row_offset,row_limit,after_rows_revision,after_row_offset,after_row_limit)
         if any(type(value) is not int or not -1<=value<=2**53-1 for value in arguments):
             return {'error':'无效分页参数 / Invalid pagination arguments'}
-        if after_log<0 or row_limit<1 or after_row_limit<1:
+        if after_log<0 or row_limit<1 or after_row_limit<1 or type(incremental) is not bool:
             return {'error':'无效分页参数 / Invalid pagination arguments'}
         with self._guard:
             self._index_rows()
@@ -105,10 +109,32 @@ class Api:
             unchanged=int(after_rows_revision)==self._rows_revision and int(after_row_offset)==offset and int(after_row_limit)==limit
             result.update(row_total=len(rows),row_offset=offset,row_limit=limit,status_counts=dict(self._status_counts),
                           rows_revision=self._rows_revision,rows_unchanged=unchanged)
-            # Older callers receive a complete bounded page. Updated clients can reuse it.
+            # A returning client can reuse the overlap of two pages even when the
+            # follow cursor moved. A queue replacement clears the revision history.
             if not unchanged:
-                result['rows']=[{k:copy.deepcopy(v) for k,v in row.items() if k!='result'} for row in rows[offset:offset+limit]]
-            result['logs']=[dict(entry) for entry in self._logs if entry['id']>int(after_log)]
+                page=rows[offset:offset+limit]
+                lag=self._rows_revision-after_rows_revision
+                old_end=after_row_offset+after_row_limit
+                use_delta=(incremental and after_row_offset>=0 and after_row_limit==limit
+                           and 0<=lag<=len(self._row_edits)
+                           and after_row_offset<offset+len(page) and offset<old_end)
+                def public_row(row):
+                    return {k:copy.deepcopy(v) for k,v in row.items() if k!='result'}
+                if use_delta:
+                    touched=set(islice(reversed(self._row_edits),lag))
+                    result['row_changes']=[
+                        (index,public_row(row)) for index,row in enumerate(page,offset)
+                        if not after_row_offset<=index<old_end or id(row) in touched]
+                else:
+                    result['rows']=[public_row(row) for row in page]
+            unread=min(len(self._logs),max(0,self._log_id-after_log))
+            if incremental and unread>128:
+                start=len(self._logs)-unread
+                result['logs']=[dict(entry) for entry in islice(self._logs,start,start+128)]
+                result['more_logs']=True
+            else:
+                result['logs']=[dict(entry) for entry in islice(reversed(self._logs),unread)]
+                result['logs'].reverse()
             result['log_total']=self._log_id
             elapsed=max(0.0,time.monotonic()-self._batch_started) if self.busy and self._batch_started is not None else self._batch_elapsed
             result['elapsed_seconds']=round(elapsed,2)
@@ -155,7 +181,8 @@ class Api:
             with self._guard:
                 # A dialog can return after another bridge thread started work.
                 if self.busy:return {'error':'任务进行中，请先取消'}
-                self.state[{'skeleton':'reference','input_file':'input'}.get(kind,kind)]=result[0];self.state['rows']=[];self.state['phase']='idle';self.state['report']=''
+                key={'skeleton':'reference','input_file':'input'}.get(kind,kind)
+                self.state.update({key:result[0]},rows=[],phase='idle',completed=0,report='')
         return self.snapshot()
     def start(self,kind,collision=True,write_report=True):
         with self._guard:
@@ -170,10 +197,11 @@ class Api:
                 mesh_export_boundary(pb,mesh_source_root(pa))
             except (OSError,ValueError) as error:return {'error':str(error)}
             self.state.update(input=str(pa),output=str(pb))
-            if kind=='convert' and self.state['phase']!='ready':return {'error':'请先扫描模型'}
-            if kind=='convert' and bool(collision)!=self.state.get('scanned_collision',bool(collision)):
-                return {'error':'碰撞选项已改变，请重新扫描'}
-            if kind=='scan':self.state['scanned_collision']=bool(collision)
+            if kind=='scan':
+                self.state['scanned_collision']=collision
+            if kind=='scan' or self.state['phase']!='ready' or self.state.get('scanned_collision')!=collision:
+                # A completed optional inspection is reusable only for the same options.
+                self._update(rows=[])
             self.busy=True;self._stop.clear();self._batch_started=time.monotonic();self._batch_elapsed=0.0;self.state.update(phase='scanning' if kind=='scan' else 'running',completed=0,report='',write_report=write_report)
             self._log('开始预扫描' if kind=='scan' else '开始批量转换')
             self._log('源目录：'+a);self._log('输出目录：'+b)
@@ -205,7 +233,7 @@ class Api:
         src=Path(row['path'])
         self._update(message=row['name'])
         self._log(('检查模型：' if kind=='scan' else '处理模型：')+row['name'])
-        if kind=='convert' and not row.get('supported'):
+        if kind=='convert' and row.get('supported') is False:
             status='跳过' if row['status']=='跳过' else '不支持'
             self._change_row(row,status=status)
             self._log(row['name']+' · '+status+' · '+row.get('detail',''),'warn')
@@ -257,11 +285,11 @@ class Api:
             base=mesh_source_root(source)
             self._batch_source_root=base
             boundary=mesh_export_boundary(dest,base)
-            if kind=='scan':
+            if kind=='scan' or not self.state['rows']:
                 targets=plan_mesh_paths(sorted(nif_files(source,stop=self._stop)),base,dest)
                 self._update(rows=[{'path':str(path),'name':str(path.relative_to(base)),
                                     'output_relative':str(relative),'ambiguous':ambiguous,
-                                    'status':'等待扫描','size':path.lstat().st_size,'detail':''}
+                                    'status':'等待处理','size':path.lstat().st_size,'detail':''}
                                    for path,(relative,ambiguous) in targets.items()])
             rows=self.state['rows']
             if not rows:self._update(message='目录中没有 NIF 模型',phase='idle');self._log('目录中没有 NIF 模型','warn');return
@@ -289,11 +317,7 @@ class Api:
                         submit_next()
             if save_report:
                 report=default_mesh_report(dest)
-                boundary.prepare_parent(report)
-                boundary.validate(report,must_be_absent=True)
-                with report.open('x',encoding='utf8') as stream:
-                    json.dump({'build':BUILD,'direction':self.state['direction'],'reference':self.state['reference'],'cancelled':self._stop.is_set(),'collision':collision,'game_verified':False,'workers':width,'files':[records[i] for i in sorted(records)]},stream,ensure_ascii=True,indent=2)
-                boundary.validate(report)
+                boundary.write_report(report, {'build':BUILD,'direction':self.state['direction'],'reference':self.state['reference'],'cancelled':self._stop.is_set(),'collision':collision,'game_verified':False,'workers':width,'files':[records[i] for i in sorted(records)]})
                 self._update(report=str(report))
             self._update(phase='idle' if self._stop.is_set() else 'ready' if kind=='scan' else 'done',message='任务已取消，已完成文件已保留' if self._stop.is_set() else '扫描完成' if kind=='scan' else '转换结束，请查看逐项结果')
             self._log(self.state['message'],'warn' if self._stop.is_set() else 'info')
@@ -328,7 +352,7 @@ def main():
         webview.settings['ALLOW_FILE_URLS']=False
         webview.settings['ALLOW_DOWNLOADS']=False
         webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER']=False
-        window=webview.create_window('Mesh Converter · 1.0',ui_server.url,js_api=None,width=1060,height=940,resizable=False,background_color='#f8f7f2',hidden=smoke)
+        window=webview.create_window('Mesh Converter · 1.1',ui_server.url,js_api=None,width=1060,height=940,resizable=False,background_color='#f8f7f2',hidden=smoke)
         attach_bridge(window,api,ui_server.url,webview)
         api._window=window
         renderer_errors=[]
@@ -381,23 +405,25 @@ def main():
                     time.sleep(.05)
                 else:raise TimeoutError('Startup cover did not release the workspace')
                 window.evaluate_js("document.getElementById('ns-dialog-close').click()")
+                window.evaluate_js("document.querySelector('[data-language=en]').click()")
+                assert window.evaluate_js("document.getElementById('ns-action').textContent.includes('Start conversion') && document.getElementById('ns-load').textContent.includes('Inspect only')")
+                window.evaluate_js("document.querySelector('[data-language=zh]').click()")
+                assert window.evaluate_js("document.getElementById('ns-load').textContent.includes('仅预检')")
                 toggle="document.getElementById('ns-save-report')"
                 window.evaluate_js("if ("+toggle+".checked) "+toggle+".click()")
                 result['report_switch_off']=window.evaluate_js("!"+toggle+".checked && localStorage.getItem('mesh-save-report')==='false'")
                 assert result['report_switch_off'], 'Report choice was not saved'
-                for expected in ('ready','done'):
-                    window.evaluate_js("window.dispatchEvent(new Event('focus'))")
-                    desired='预扫描模型' if expected=='ready' else '开始转换'
-                    for _ in range(100):
-                        if desired in window.evaluate_js("document.getElementById('ns-action').innerText"):break
-                        time.sleep(.1)
-                    else:raise TimeoutError('UI state did not refresh')
-                    window.evaluate_js("document.getElementById('ns-action').click()")
-                    for _ in range(600):
-                        time.sleep(.1)
-                        if api.snapshot()['phase']==expected and not api.busy:break
-                    else:raise TimeoutError('UI action did not reach '+expected+': '+str(api.snapshot()))
-                    time.sleep(.7)
+                window.evaluate_js("window.dispatchEvent(new Event('focus'))")
+                for _ in range(100):
+                    if window.evaluate_js("!document.getElementById('ns-action').disabled && document.getElementById('ns-action').innerText.includes('开始转换')"):break
+                    time.sleep(.1)
+                else:raise TimeoutError('UI did not enable direct conversion')
+                window.evaluate_js("document.getElementById('ns-action').click()")
+                for _ in range(600):
+                    time.sleep(.1)
+                    if api.snapshot()['phase']=='done' and not api.busy:break
+                else:raise TimeoutError('Direct conversion did not finish: '+str(api.snapshot()))
+                result['direct_conversion']=True
                 finished=[r for r in api.snapshot()['rows'] if r['status']=='完成']
                 assert finished and all((root/'output'/r['output_relative']).is_file() for r in finished)
                 assert all(Path(r['output_relative']).parts[0].casefold()=='meshes' for r in finished)
